@@ -1,0 +1,84 @@
+{
+  "expo": {
+    "name": "Rafeek",
+    "slug": "rafeek",
+    "version": "1.0.0",
+    "scheme": "rafeek",
+    "orientation": "portrait",
+    "icon": "./assets/logo.png",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "splash": {
+      "image": "./assets/logo.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#FFF5E0"
+    },
+    "assetBundlePatterns": [
+      "**"
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.rafeek.mobile",
+      "usesAppleSignIn": true,
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Rafeek needs your location to find nearby help and dispatch services to you.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "Rafeek uses your location to dispatch help during emergencies."
+      },
+      "config": {
+        "usesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "app.rafeek.mobile",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/logo.png",
+        "backgroundColor": "#FFF5E0"
+      },
+      "permissions": [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "CAMERA"
+      ],
+      "config": {
+        "googleMaps": {
+          "apiKey": ""
+        }
+      }
+    },
+    "web": {
+      "favicon": "./assets/logo.png",
+      "bundler": "metro"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-apple-authentication",
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "Rafeek uses your location to dispatch help to you."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Rafeek needs photo access to upload your KYC documents."
+        }
+      ],
+      "expo-asset",
+      "expo-font",
+      "expo-web-browser"
+    ],
+    "extra": {
+      "apiUrl": "http://172.20.10.2:4000/api",
+      "socketUrl": "http://172.20.10.2:4000",
+      "googleWebClientId": "",
+      "googleIosClientId": "",
+      "googleAndroidClientId": "",
+      "appleClientId": "",
+      "router": {
+        "origin": false
+      }
+    }
+  }
+}

@@ -1,0 +1,626 @@
+// Rafeek - Prisma schema (PostgreSQL)
+// All PKs are UUIDs. Soft deletes via deleted_at where relevant.
+// Coordinates stored as Decimal lat/lng (PostGIS-ready). Money as Decimal.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// =========================== ENUMS ===========================
+
+enum UserRole {
+  customer
+  driver
+  mechanic
+  admin
+}
+
+enum EmployeeType {
+  driver
+  mechanic
+}
+
+enum AccountStatus {
+  pending
+  active
+  suspended
+  deleted
+}
+
+enum KycStatus {
+  not_submitted
+  pending
+  approved
+  rejected
+}
+
+enum KycUserType {
+  customer
+  employee
+}
+
+enum KycSubmissionStatus {
+  pending
+  approved
+  rejected
+}
+
+enum DocumentType {
+  car_license_front
+  car_license_back
+  profile_photo
+  national_id_front
+  national_id_back
+  employee_photo
+  criminal_record
+  driver_license
+  vehicle_registration
+}
+
+enum OtpType {
+  email_verification
+  password_reset
+  login
+}
+
+enum OrderStatus {
+  pending
+  searching
+  accepted
+  en_route
+  arrived
+  in_progress
+  completed
+  cancelled
+  expired
+}
+
+enum OrderPriority {
+  normal
+  sos
+}
+
+enum SosAlertStatus {
+  triggered
+  dispatching
+  accepted
+  resolved
+  cancelled
+  failed
+}
+
+enum AiContextType {
+  general
+  order_support
+  sos_guidance
+  mechanic_advice
+}
+
+enum AiMessageRole {
+  user
+  assistant
+  system
+}
+
+enum PointsTxnType {
+  earn
+  redeem
+  referral
+  adjustment
+}
+
+enum NotificationType {
+  order
+  sos
+  kyc
+  points
+  system
+  payment
+}
+
+enum NotificationChannel {
+  in_app
+  push
+  sms
+  email
+}
+
+enum PaymentStatus {
+  pending
+  succeeded
+  failed
+  refunded
+}
+
+enum PlanType {
+  free
+  pro
+}
+
+enum ThemePref {
+  light
+  dark
+  system
+}
+
+enum LanguagePref {
+  ar
+  en
+}
+
+enum OauthProviderType {
+  google
+  apple
+}
+
+// =========================== MODELS ===========================
+
+model User {
+  id              String        @id @default(uuid())
+  email           String        @unique
+  username        String        @unique
+  phoneNumber     String?       @unique @map("phone_number")
+  passwordHash    String?       @map("password_hash")
+  fullName        String        @map("full_name")
+  role            UserRole      @default(customer)
+  employeeType    EmployeeType? @map("employee_type")
+  accountStatus   AccountStatus @default(pending) @map("account_status")
+  kycStatus       KycStatus     @default(not_submitted) @map("kyc_status")
+  emailVerified   Boolean       @default(false) @map("email_verified")
+  plan            PlanType      @default(free)
+  proUntil        DateTime?     @map("pro_until")
+  stripeCustomerId String?      @map("stripe_customer_id")
+  isOnline        Boolean       @default(false) @map("is_online")
+  profilePhotoUrl String?       @map("profile_photo_url")
+  avgRating       Decimal       @default(0) @db.Decimal(3, 2) @map("avg_rating")
+  ratingCount     Int           @default(0) @map("rating_count")
+  referralCode    String?       @unique @map("referral_code")
+  referredById    String?       @map("referred_by_id")
+  lastLat         Decimal?      @db.Decimal(10, 7) @map("last_lat")
+  lastLng         Decimal?      @db.Decimal(10, 7) @map("last_lng")
+  lastLocationAt  DateTime?     @map("last_location_at")
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+  deletedAt       DateTime?     @map("deleted_at")
+
+  sessions          Session[]
+  otpRequests       OtpRequest[]
+  oauthProviders    OauthProvider[]
+  kycSubmissions    KycSubmission[]
+  vehicles          Vehicle[]
+  locations         UserLocation[]
+  savedLocations    SavedLocation[]
+  ordersAsCustomer  ServiceOrder[]    @relation("CustomerOrders")
+  ordersAsEmployee  ServiceOrder[]    @relation("EmployeeOrders")
+  sosAlerts         SosAlert[]
+  emergencyContacts EmergencyContact[]
+  conversations     AiConversation[]
+  pointsLedger      PointsLedger[]
+  pointsBalance     PointsBalance?
+  notifications     Notification[]
+  pushTokens        PushToken[]
+  paymentMethods    PaymentMethod[]
+  paymentTxns       PaymentTransaction[]
+  preference        UserPreference?
+  ratingsGiven      OrderRating[]     @relation("RatingsGiven")
+  ratingsReceived   OrderRating[]     @relation("RatingsReceived")
+
+  @@index([role, isOnline])
+  @@index([lastLat, lastLng])
+  @@map("users")
+}
+
+model OauthProvider {
+  id            String            @id @default(uuid())
+  userId        String            @map("user_id")
+  provider      OauthProviderType
+  providerUserId String           @map("provider_user_id")
+  accessToken   String?           @map("access_token")
+  refreshToken  String?           @map("refresh_token")
+  createdAt     DateTime          @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerUserId])
+  @@map("oauth_providers")
+}
+
+model Session {
+  id            String   @id @default(uuid())
+  userId        String   @map("user_id")
+  refreshHash   String   @map("refresh_hash")
+  deviceInfo    String?  @map("device_info")
+  ipAddress     String?  @map("ip_address")
+  isActive      Boolean  @default(true) @map("is_active")
+  expiresAt     DateTime @map("expires_at")
+  createdAt     DateTime @default(now()) @map("created_at")
+  lastUsedAt    DateTime @default(now()) @map("last_used_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isActive])
+  @@map("sessions")
+}
+
+model OtpRequest {
+  id          String   @id @default(uuid())
+  userId      String   @map("user_id")
+  otpType     OtpType  @map("otp_type")
+  otpHash     String   @map("otp_hash")
+  attempts    Int      @default(0)
+  isUsed      Boolean  @default(false) @map("is_used")
+  expiresAt   DateTime @map("expires_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, otpType])
+  @@map("otp_requests")
+}
+
+model KycSubmission {
+  id               String              @id @default(uuid())
+  userId           String              @map("user_id")
+  userType         KycUserType         @map("user_type")
+  employeeType     EmployeeType?       @map("employee_type")
+  status           KycSubmissionStatus @default(pending)
+  rejectionReason  String?             @map("rejection_reason")
+  reviewedAt       DateTime?           @map("reviewed_at")
+  createdAt        DateTime            @default(now()) @map("created_at")
+  updatedAt        DateTime            @updatedAt @map("updated_at")
+
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  documents KycDocument[]
+
+  @@index([userId])
+  @@map("kyc_submissions")
+}
+
+model KycDocument {
+  id              String       @id @default(uuid())
+  submissionId    String       @map("kyc_submission_id")
+  documentType    DocumentType @map("document_type")
+  fileUrl         String       @map("file_url")
+  fileHash        String?      @map("file_hash")
+  mimeType        String?      @map("mime_type")
+  sizeBytes       Int?         @map("size_bytes")
+  createdAt       DateTime     @default(now()) @map("created_at")
+
+  submission KycSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@index([submissionId])
+  @@map("kyc_documents")
+}
+
+model Vehicle {
+  id             String   @id @default(uuid())
+  userId         String   @map("user_id")
+  make           String?
+  model          String?
+  year           Int?
+  color          String?
+  plateNumber    String   @map("plate_number")
+  vin            String?
+  insuranceExpiry DateTime? @map("insurance_expiry")
+  licenseExpiry  DateTime? @map("license_expiry")
+  isPrimary      Boolean  @default(false) @map("is_primary")
+  createdAt      DateTime @default(now()) @map("created_at")
+  deletedAt      DateTime? @map("deleted_at")
+
+  user   User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  orders ServiceOrder[]
+
+  @@index([userId])
+  @@map("vehicles")
+}
+
+model UserLocation {
+  id         String   @id @default(uuid())
+  userId     String   @map("user_id")
+  latitude   Decimal  @db.Decimal(10, 7)
+  longitude  Decimal  @db.Decimal(10, 7)
+  heading    Decimal? @db.Decimal(6, 2)
+  speed      Decimal? @db.Decimal(6, 2)
+  accuracy   Decimal? @db.Decimal(8, 2)
+  recordedAt DateTime @default(now()) @map("recorded_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, recordedAt])
+  @@map("user_locations")
+}
+
+model SavedLocation {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  label     String
+  address   String?
+  latitude  Decimal  @db.Decimal(10, 7)
+  longitude Decimal  @db.Decimal(10, 7)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("saved_locations")
+}
+
+model ServiceType {
+  id           String         @id @default(uuid())
+  key          String         @unique
+  nameEn       String         @map("name_en")
+  nameAr       String         @map("name_ar")
+  description  String?
+  basePrice    Decimal        @db.Decimal(10, 2) @map("base_price")
+  pricePerKm   Decimal        @db.Decimal(10, 2) @map("price_per_km")
+  isActive     Boolean        @default(true) @map("is_active")
+  orders       ServiceOrder[]
+
+  @@map("service_types")
+}
+
+model ServiceOrder {
+  id               String        @id @default(uuid())
+  customerId       String        @map("customer_id")
+  employeeId       String?       @map("employee_id")
+  serviceTypeId    String        @map("service_type_id")
+  vehicleId        String?       @map("vehicle_id")
+  orderStatus      OrderStatus   @default(pending) @map("order_status")
+  priority         OrderPriority @default(normal)
+  originLatitude   Decimal       @db.Decimal(10, 7) @map("origin_latitude")
+  originLongitude  Decimal       @db.Decimal(10, 7) @map("origin_longitude")
+  originAddress    String?       @map("origin_address")
+  destLatitude     Decimal?      @db.Decimal(10, 7) @map("dest_latitude")
+  destLongitude    Decimal?      @db.Decimal(10, 7) @map("dest_longitude")
+  destAddress      String?       @map("dest_address")
+  distanceKm       Decimal?      @db.Decimal(8, 2) @map("distance_km")
+  estimatedPrice   Decimal?      @db.Decimal(10, 2) @map("estimated_price")
+  finalPrice       Decimal?      @db.Decimal(10, 2) @map("final_price")
+  notes            String?
+  searchRadiusKm   Int           @default(5) @map("search_radius_km")
+  acceptedAt       DateTime?     @map("accepted_at")
+  arrivedAt        DateTime?     @map("arrived_at")
+  completedAt      DateTime?     @map("completed_at")
+  cancelledAt      DateTime?     @map("cancelled_at")
+  cancelReason     String?       @map("cancel_reason")
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
+
+  customer    User                 @relation("CustomerOrders", fields: [customerId], references: [id])
+  employee    User?                @relation("EmployeeOrders", fields: [employeeId], references: [id])
+  serviceType ServiceType          @relation(fields: [serviceTypeId], references: [id])
+  vehicle     Vehicle?             @relation(fields: [vehicleId], references: [id])
+  statusHistory OrderStatusHistory[]
+  ratings     OrderRating[]
+  sosAlert    SosAlert?
+  conversations AiConversation[]
+
+  @@index([customerId])
+  @@index([employeeId])
+  @@index([orderStatus])
+  @@map("service_orders")
+}
+
+model OrderStatusHistory {
+  id         String      @id @default(uuid())
+  orderId    String      @map("order_id")
+  fromStatus OrderStatus? @map("from_status")
+  toStatus   OrderStatus @map("to_status")
+  changedBy  String?     @map("changed_by")
+  note       String?
+  createdAt  DateTime    @default(now()) @map("created_at")
+
+  order ServiceOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@map("order_status_history")
+}
+
+model OrderRating {
+  id         String   @id @default(uuid())
+  orderId    String   @map("order_id")
+  raterId    String   @map("rater_id")
+  rateeId    String   @map("ratee_id")
+  rating     Int
+  comment    String?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  order ServiceOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  rater User         @relation("RatingsGiven", fields: [raterId], references: [id])
+  ratee User         @relation("RatingsReceived", fields: [rateeId], references: [id])
+
+  @@unique([orderId, raterId])
+  @@map("order_ratings")
+}
+
+model SosAlert {
+  id              String         @id @default(uuid())
+  userId          String         @map("user_id")
+  orderId         String?        @unique @map("order_id")
+  alertStatus     SosAlertStatus @default(triggered) @map("alert_status")
+  latitude        Decimal        @db.Decimal(10, 7)
+  longitude       Decimal        @db.Decimal(10, 7)
+  address         String?
+  notes           String?
+  ambulanceCalled Boolean        @default(false) @map("ambulance_called")
+  resolvedAt      DateTime?      @map("resolved_at")
+  createdAt       DateTime       @default(now()) @map("created_at")
+
+  user  User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  order ServiceOrder? @relation(fields: [orderId], references: [id])
+
+  @@index([userId])
+  @@map("sos_alerts")
+}
+
+model EmergencyContact {
+  id          String   @id @default(uuid())
+  userId      String   @map("user_id")
+  name        String
+  phoneNumber String   @map("phone_number")
+  relation    String?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("emergency_contacts")
+}
+
+model AiConversation {
+  id          String        @id @default(uuid())
+  userId      String        @map("user_id")
+  orderId     String?       @map("order_id")
+  title       String        @default("New conversation")
+  contextType AiContextType @default(general) @map("context_type")
+  createdAt   DateTime      @default(now()) @map("created_at")
+  updatedAt   DateTime      @updatedAt @map("updated_at")
+
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  order    ServiceOrder? @relation(fields: [orderId], references: [id])
+  messages AiMessage[]
+
+  @@index([userId])
+  @@map("ai_conversations")
+}
+
+model AiMessage {
+  id             String        @id @default(uuid())
+  conversationId String        @map("conversation_id")
+  role           AiMessageRole
+  content        String
+  attachmentUrl  String?       @map("attachment_url")
+  tokensUsed     Int           @default(0) @map("tokens_used")
+  feedback       Int?
+  createdAt      DateTime      @default(now()) @map("created_at")
+
+  conversation AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId])
+  @@map("ai_messages")
+}
+
+model PointsLedger {
+  id              String        @id @default(uuid())
+  userId          String        @map("user_id")
+  transactionType PointsTxnType @map("transaction_type")
+  points          Int
+  balanceAfter    Int           @map("balance_after")
+  reason          String?
+  referenceId     String?       @map("reference_id")
+  createdAt       DateTime      @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("points_ledger")
+}
+
+model PointsBalance {
+  userId         String   @id @map("user_id")
+  currentBalance Int      @default(0) @map("current_balance")
+  lifetimeEarned Int      @default(0) @map("lifetime_earned")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("points_balance")
+}
+
+model RewardsCatalog {
+  id          String   @id @default(uuid())
+  nameEn      String   @map("name_en")
+  nameAr      String   @map("name_ar")
+  description String?
+  pointsCost  Int      @map("points_cost")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@map("rewards_catalog")
+}
+
+model Notification {
+  id        String              @id @default(uuid())
+  userId    String              @map("user_id")
+  type      NotificationType
+  channel   NotificationChannel @default(in_app)
+  title     String
+  body      String
+  data      Json?
+  isRead    Boolean             @default(false) @map("is_read")
+  createdAt DateTime            @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+  @@map("notifications")
+}
+
+model PushToken {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  token     String   @unique
+  platform  String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("push_tokens")
+}
+
+model PaymentMethod {
+  id            String   @id @default(uuid())
+  userId        String   @map("user_id")
+  gateway       String   @default("stripe")
+  gatewayToken  String   @map("gateway_token")
+  brand         String?
+  last4         String?
+  expMonth      Int?     @map("exp_month")
+  expYear       Int?     @map("exp_year")
+  isDefault     Boolean  @default(false) @map("is_default")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("payment_methods")
+}
+
+model PaymentTransaction {
+  id            String        @id @default(uuid())
+  userId        String        @map("user_id")
+  amount        Decimal       @db.Decimal(10, 2)
+  currency      String        @default("usd")
+  status        PaymentStatus @default(pending)
+  gateway       String        @default("stripe")
+  gatewayRef    String?       @map("gateway_ref")
+  description   String?
+  createdAt     DateTime      @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("payment_transactions")
+}
+
+model UserPreference {
+  userId               String       @id @map("user_id")
+  theme                ThemePref    @default(system)
+  language             LanguagePref @default(ar)
+  pushEnabled          Boolean      @default(true) @map("push_enabled")
+  emailEnabled         Boolean      @default(true) @map("email_enabled")
+  smsEnabled           Boolean      @default(false) @map("sms_enabled")
+  locationSharing      Boolean      @default(true) @map("location_sharing")
+  updatedAt            DateTime     @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_preferences")
+}
